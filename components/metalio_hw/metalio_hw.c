@@ -116,10 +116,11 @@ esp_err_t metalio_io_set(unsigned pin,bool high) {
 esp_err_t metalio_io_read(uint16_t *inputs) {
     if (!ioe || !inputs) return ESP_ERR_INVALID_STATE;
     if (xSemaphoreTake(mutex,pdMS_TO_TICKS(100))!=pdTRUE) return ESP_ERR_TIMEOUT;
-    uint8_t p0,p1;
-    esp_err_t err=fca9555_read_input(ioe,0,&p0);
-    if (err==ESP_OK) err=fca9555_read_input(ioe,1,&p1);
-    if (err==ESP_OK) *inputs=(uint16_t)p0|((uint16_t)p1<<8);
+    // IN0/IN1 一次连读：按键任务 100Hz 采样，两笔单字节读的一半事务直接省掉。
+    // One sequential read of IN0/IN1: the key task samples at 100Hz, so this halves its traffic.
+    fca9555_map_t map={0};
+    esp_err_t err=fca9555_read_io(ioe,&map);
+    if (err==ESP_OK) *inputs=map.input;
     xSemaphoreGive(mutex);
     return err;
 }

@@ -143,6 +143,14 @@ void app_sleep_discard_media_io(void) {
 static bool s_lock_feedback_started;
 static bool s_lock_deep_ready;
 static bool s_lock_frame_cached;
+// 待机诊断：这段等待最坏情况是"一直醒着轮询"，只有把醒来/睡下的时间量出来，
+// 才能在串口直接看到锁屏到底在浅睡还是在耗电。
+// Standby accounting: the worst case of this wait is polling awake. Measuring how much of it is
+// actually asleep is what tells the serial log whether a lock screen is sleeping or draining.
+static int64_t s_lock_asleep_us;
+static unsigned s_lock_slices;
+static int64_t s_lock_report_us;
+static char s_lock_defer[40] = "none";
 static bool s_boot_from_deep, s_boot_power_wake, s_boot_power_on;
 void app_lock_capture_boot_wakeup(void) {
     s_boot_power_on=esp_reset_reason()==ESP_RST_POWERON;
@@ -371,8 +379,26 @@ app_wake_source_t app_light_sleep_wait_timed(sc7a20h_handle_t acc,uint32_t timeo
     bool frame_marked=false,frame_mark_attempted=false;
     unsigned light_failures=0;
     int64_t light_retry_at = start + APP_LOCK_RETAIN_TF_US;
+    // 待机诊断基线：本次锁屏的累计睡眠时长与切片数从零开始。
+    // Standby baseline: this lock session counts sleep time and slices from zero.
+    s_lock_asleep_us=0;
+    s_lock_slices=0;
+    s_lock_report_us=start;
+    snprintf(s_lock_defer,sizeof(s_lock_defer),"none");
+    // 交回最高主频：这段等待最坏情况是一直醒着轮询，80MHz 比 300MHz 少一大半电流；
+    // 解锁/唤醒时再要回满频，界面恢复速度不受影响。
+    // Hand the max frequency back: the worst case here polls awake, and 80MHz draws far less than
+    // 300MHz. The wake path re-acquires it, so restoring the UI keeps its full speed.
+    metalio_power_policy_idle();
     ESP_LOGI(TAG,"S31 lock wait: off_delay_ms=%lld usb=%u pickup=%u checkpoint=%u",
         (long long)(off_delay/1000),(unsigned)usb_was_blocked,(unsigned)pickup,(unsigned)s_lock_deep_ready);
+    if(pickup&&s_lock_sleep_touch)
+        // V1.5 的加速度计 INT 没有接到主控（INT1=NC），所以拿起唤醒只能靠醒着轮询：
+        // 它会让整段锁屏保持唤醒状态，浅睡一次也进不去。省电优先时应关闭该设置。
+        // The V1.5 accelerometer INT is not wired to the host (INT1=NC), so pickup wake can only
+        // poll awake: it keeps the whole lock session awake and never admits a light-sleep slice.
+        ESP_LOGW(TAG,"S31 standby: pickup wake enabled; accelerometer INT is not wired, so the "
+            "device stays awake for the whole lock. Disable pickup wake for low standby current.");
     for(;;) {
         if(lock_take_key_wakeup()) { wake=APP_WAKE_KEY; break; }
         bool usb=metalio_usb_blocks_sleep();
@@ -436,12 +462,26 @@ app_wake_source_t app_light_sleep_wait_timed(sc7a20h_handle_t acc,uint32_t timeo
             }
         }
         if(deadline && esp_timer_get_time()>=deadline && !usb) { wake=APP_WAKE_TIMEOUT; break; }
+        // 每60秒报一次待机账：睡下多少、醒着多少、最近一次进不去浅睡的原因。
+        // 有了这行，"锁屏在漏电"可以直接从串口判断是浅睡没进去还是别处的问题。
+        // Report every 60s: asleep, awake and the last admission refusal. With this line the serial
+        // log says whether lock standby is actually light-sleeping or staying awake.
+        if(s_lock_sleep_touch && now_us-s_lock_report_us>=INT64_C(60000000)) {
+            s_lock_report_us=now_us;
+            const int64_t elapsed=now_us-start;
+            const int64_t asleep=s_lock_asleep_us>elapsed?elapsed:s_lock_asleep_us;
+            ESP_LOGI(TAG,"S31 standby %llds: asleep=%lldms awake=%lldms slices=%u last_defer=%s",
+                (long long)(elapsed/1000000),(long long)(asleep/1000),
+                (long long)((elapsed-asleep)/1000),s_lock_slices,s_lock_defer);
+        }
         read_pico_clear_ioe_int();
         // 不重复操作低功耗/唤醒寄存器；每轮阻塞以保证按键、空闲任务和看门狗得到调度。
         // Avoid repeated sleep/wake register transitions; block each loop for key/idle/watchdog scheduling.
         vTaskDelay(pdMS_TO_TICKS(30));
     }
     lock_hint_finish(wake!=APP_WAKE_KEY);
+    // 唤醒后要回满频：接下来会重开字体/媒体并重绘页面。/ Reclaim full speed before fonts/media and repaint.
+    metalio_power_policy_active();
     if(pickup) (void)sc7a20h_shared_irq_idle(acc);
     if (wake != APP_WAKE_TIMEOUT) metalio_frontlight_restore();
     app_settings_set_last_wake((uint8_t)(wake==APP_WAKE_TIMEOUT?APP_WAKE_NONE:wake));
@@ -508,13 +548,23 @@ static esp_err_t lock_power_off_parked(void) {
 }
 static esp_err_t lock_light_sleep_once(sc7a20h_handle_t acc,cst836u_handle_t touch,bool *key_wake,int64_t wake_by,bool off_at_deadline) {
     *key_wake=false;
-    if (!touch || metalio_usb_blocks_sleep() || usb_storage_active() || pico_online_busy())
+    if (!touch || metalio_usb_blocks_sleep() || usb_storage_active() || pico_online_busy()) {
+        // 记下拒绝原因，锁屏诊断行会带出来。/ Record the admission refusal for the standby diagnostic line.
+        snprintf(s_lock_defer,sizeof(s_lock_defer),"%s%s%s%s",
+            !touch?"no-touch ":"",
+            metalio_usb_blocks_sleep()?"usb ":"",
+            usb_storage_active()?"msc ":"",
+            pico_online_busy()?"ota ":"");
         return ESP_ERR_INVALID_STATE;
+    }
     read_pico_sd_info_t info={0};
     // 挂载/写卡事务仍需等待；无卡或已挂载失败不等于有活动I/O。
     // Defer active mount/write transactions; absent or failed media is not active IO.
     esp_err_t media_state=read_pico_sd_get_info(&info);
-    if(media_state==ESP_ERR_NOT_FINISHED || (media_state!=ESP_OK && info.mounted)) return media_state;
+    if(media_state==ESP_ERR_NOT_FINISHED || (media_state!=ESP_OK && info.mounted)) {
+        snprintf(s_lock_defer,sizeof(s_lock_defer),"media=%s",esp_err_to_name(media_state));
+        return media_state;
+    }
     // 浅睡准备与恢复全程会使用 I2C/电源轨；先挂起充电监控，避免其插入这些事务。
     // Light-sleep preparation and restoration use I2C and rails; suspend the charger monitor first
     // so it cannot interleave with those transactions.
@@ -566,8 +616,16 @@ static esp_err_t lock_light_sleep_once(sc7a20h_handle_t acc,cst836u_handle_t tou
         unsigned maintenance=0;
         for(;;) {
             if(wake_by && esp_timer_get_time()>=wake_by) break;
+            const int64_t sleep_at_us=esp_timer_get_time();
             err=metalio_light_sleep_start(&power_confirmed);
-            if(err!=ESP_OK) break;
+            // esp_timer 会在浅睡后补偿，差值就是真正睡下的时长。
+            // esp_timer is compensated after light sleep, so the delta is real sleep time.
+            s_lock_asleep_us+=esp_timer_get_time()-sleep_at_us;
+            ++s_lock_slices;
+            if(err!=ESP_OK) {
+                snprintf(s_lock_defer,sizeof(s_lock_defer),"sleep=%s",esp_err_to_name(err));
+                break;
+            }
             uint32_t causes=esp_sleep_get_wakeup_causes();
             key_irq=(causes & (1u<<ESP_SLEEP_WAKEUP_EXT1))!=0;
             if(key_irq || !(causes & (1u<<ESP_SLEEP_WAKEUP_TIMER)) ||

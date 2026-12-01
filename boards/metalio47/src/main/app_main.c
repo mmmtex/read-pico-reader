@@ -174,6 +174,10 @@ void app_main(void) {
     read_pico_handle_t hw;
     if (read_pico_init(&hw) != ESP_OK) return;
     rp_boot_mark("hw");
+    // 硬件就绪后再启用运行时降频：之后的渲染/推屏由 render 锁回到最高主频。
+    // Enable runtime frequency scaling once the hardware is up; rendering and panel output
+    // regain the max frequency through the render lock.
+    metalio_power_policy_init();
     if (hw.pmu_ready) {
         restore_time_from_pmu();
         // 快充开关按保存的偏好立即生效；驱动未就绪时保持初始化时的标准电流。

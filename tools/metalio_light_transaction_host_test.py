@@ -26,6 +26,9 @@ enum {ESP_OK=0,ESP_ERR_NOT_FINISHED=1,ESP_ERR_INVALID_STATE=-1,ESP_ERR_TIMEOUT=-
 static const char *esp_err_to_name(int e){(void)e;return "error";}
 static bool s_lock_sd_parked,s_lock_io_pending,s_lock_io_no_media,usb,busy,online,queued,allow_key,keys,rails,pins,lcd,touch,media,usb_at_timer,slow_media,confirmed;
 static bool off_success;static unsigned parked_off;
+// 生产函数里的待机记账变量由测试自带声明；断言不依赖它们，只保证可编译。
+// Standby accounting lives in production code; declare it here so the extracted function builds.
+static int64_t s_lock_asleep_us;static unsigned s_lock_slices;static char s_lock_defer[40]="none";
 static jmp_buf off_jump;
 static unsigned sleeps,stop_after,usb_after,timers,cut,restore,closes,mounts,resume,keys_restored,latches;
 static unsigned fail_at,operation;

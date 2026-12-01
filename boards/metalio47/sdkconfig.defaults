@@ -95,6 +95,13 @@ CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
 CONFIG_SPIRAM_SPEED_200M=y
 CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL=65536
 CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_300=y
+# 运行时电源管理：有活动时锁300MHz，安静约0.9秒后降到80MHz（零点几毫安级的空转电流差）。
+# 不启用自动浅睡：锁屏浅睡由 sleep.c 的显式事务负责（关LCD、停SD、断轨、降引脚），
+# 让 IDF 自动浅睡会绕过那套准备，反而危险。
+# Runtime PM: 300MHz while active, 80MHz after a quiet period. Automatic light sleep stays
+# off; sleep.c owns the explicit lock-screen transaction (LCD off, SD parked, rails cut,
+# pins held), and an automatic path around it would skip that preparation.
+CONFIG_PM_ENABLE=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="boards/metalio47/partitions.csv"
 CONFIG_READ_PICO_I2C_FREQ_HZ=100000
 CONFIG_READ_PICO_I2C_PORT=1

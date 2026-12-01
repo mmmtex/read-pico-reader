@@ -22,7 +22,14 @@
 #define CLOCK_ONLINE_INTERVAL 3600ULL
 #define CLOCK_OFFLINE_INTERVAL (6ULL * 3600)
 #define CLOCK_RETRY_US (5LL * 60 * 1000000)
+// 失败退避上限：路由不在/密码过期时，每次失败把重试间隔翻倍，最坏一分钟到一小时一次，
+// 而不是每5分钟就花30秒扫信道、连一次。成功或用户主动请求立即清零。
+// Back-off cap: with the router absent or the password stale, each miss doubles the interval
+// (5/10/20/40/60 min) instead of a 30 s association attempt every five minutes. Success or an
+// explicit request clears it.
+#define CLOCK_RETRY_MAX_US (60LL * 60 * 1000000)
 static atomic_bool s_running;
+static atomic_uint s_fail_count;
 static bool s_loaded,s_force_online,s_online_pending;
 static uint64_t s_last_sync;
 static int64_t s_next_attempt_us = 15000000;
@@ -32,12 +39,19 @@ static void clock_worker(void *arg) {
     uint32_t utc = 0;
     esp_err_t err = read_pico_transfer_sync_time_auto(&utc);
     ESP_LOGI("clock", "background calibration: %s", esp_err_to_name(err));
+    // 只有真实失败才加大退避；成功回到最短间隔。
+    // Only a real miss lengthens the back-off; success returns to the shortest interval.
+    if (err == ESP_OK) atomic_store(&s_fail_count, 0);
+    else if (atomic_load(&s_fail_count) < 4) (void)atomic_fetch_add(&s_fail_count, 1);
     atomic_store(&s_running, false);
     vTaskDelete(NULL);
 }
 
 void app_time_service_request_online_sync(void){
     s_online_pending=true;
+    // 用户主动要求对时：不使用上一次失败留下的退避。
+    // An explicit request never inherits the previous failure back-off.
+    atomic_store(&s_fail_count, 0);
     if(!atomic_load(&s_running)){s_force_online=true;s_next_attempt_us=0;}
 }
 bool app_time_service_online_sync_pending(void){return s_online_pending;}
@@ -62,6 +76,7 @@ void app_time_service_poll(bool idle) {
         // 只有真实网络成功才持久化；普通重启/手动设时间不能伪装成网络校准。
         // Persist only a real network success; reboot/manual edits do not count as calibration.
         s_last_sync = received;
+        atomic_store(&s_fail_count, 0);
         (void)app_sync_time_to_pmu();
         nvs_handle_t handle;
 #if KIIKO_BOARD_METALIO47
@@ -85,7 +100,11 @@ void app_time_service_poll(bool idle) {
     time_t now = time(NULL);
     uint64_t interval = online ? CLOCK_ONLINE_INTERVAL : CLOCK_OFFLINE_INTERVAL;
     if (!s_force_online&&now >= (time_t)s_last_sync && s_last_sync && (uint64_t)now - s_last_sync < interval) return;
-    s_next_attempt_us = monotonic + CLOCK_RETRY_US;
+    // 失败退避：每次真实失败翻倍（5→10→20→40→60分钟封顶），成功或主动请求清零。
+    // Failure back-off: double per real miss, capped at an hour; success or an explicit request clears it.
+    const unsigned fails = atomic_load(&s_fail_count);
+    const uint64_t retry_us = fails >= 4 ? CLOCK_RETRY_MAX_US : ((uint64_t)CLOCK_RETRY_US << fails);
+    s_next_attempt_us = monotonic + (int64_t)retry_us;
     if (!online) {
         char ssid[33]; bool configured = false;
         if (read_pico_transfer_get_saved_wifi(ssid, &configured) != ESP_OK || !configured) return;

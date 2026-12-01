@@ -84,6 +84,17 @@ esp_err_t metalio_prepare_light_sleep_pins(void);
 void metalio_release_light_sleep_pins(void);
 esp_err_t metalio_sleep_cut_rails(uint16_t *saved);
 esp_err_t metalio_sleep_restore_rails(uint16_t saved);
+/// 运行时电源管理：有活动时锁最高主频，安静一段时间后降到空闲主频。
+/// 只调主频、不改电源轨；面板扫描与推屏期间由 render 锁回到最高频。
+/// Runtime PM: hold the max CPU frequency while the UI is active and drop to the idle
+/// frequency after a quiet period. Frequency only, never the rails; panel output regains
+/// the max frequency through the render lock. No-ops when sdkconfig has PM disabled.
+void metalio_power_policy_init(void);
+void metalio_power_policy_active(void);
+void metalio_power_policy_idle(void);
+void metalio_power_policy_render_begin(void);
+void metalio_power_policy_render_end(void);
+bool metalio_power_policy_ready(void);
 void metalio_ana_sw(bool high);
 /// S31独立USJ与UTMI，以下仅恢复USJ及板上GPIO36通路。
 /// S31 has separate USJ/UTMI PHYs; these recover only USJ and the board GPIO36 route.

@@ -91,6 +91,7 @@ scheduler+='\n'.join(x for x in (root/'main/time_service.c').read_text().splitli
 scheduler+=r'''
 static void reset(void){
  s_loaded=s_force_online=s_online_pending=false;s_last_sync=0;s_next_attempt_us=15000000;atomic_store(&s_running,false);
+ atomic_store(&s_fail_count,0);
  stored=pending=jobs=pmu_syncs=saves=credential_reads=worker_result=0;task_ok=1;creds=true;mono=15000000;
  network=(read_pico_transfer_status_t){READ_PICO_TRANSFER_STOPPED,READ_PICO_TRANSFER_MODE_STA,false};
 }

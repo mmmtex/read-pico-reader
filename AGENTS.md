@@ -1,5 +1,10 @@
 # AGENTS.md
 
+## 2026-12-01 · S31 耗电优化 / S31 power draw
+
+用户要求针对 E4P（`metalio47` / Metalio E-INK4 Plus 4.7）尽量降低耗电。本轮降频与空闲轮询只在 S31 生效（活动300MHz、静止约0.9秒后80MHz并把空闲轮询放宽到20ms，推屏期间强制满频）；BLE断链重连、离线对时失败改成指数退避与扩展口按键采样合并为一次连读属于两板共用改动。**不开** IDF 自动浅睡（面板ISR供数、TPS毫秒时序、常开LCD/RMT/PLL时钟都不适合），锁屏浅睡仍走 `sleep.c` 的显式事务。波形、TPS供电顺序、VCOM、分区、默认自动锁屏/前光/触摸常开等产品决策一律不动，细节与回退见 [docs/POWER.md](docs/POWER.md)。
+The user asks to cut power draw on the E4P (`metalio47` / Metalio E-INK4 Plus 4.7). This round touches S31 only: runtime DFS (300MHz active, 80MHz and a 20ms idle poll after about 0.9s of quiet, max frequency forced while presenting), exponential back-off for BLE reconnect and offline clock calibration, and one-transaction expander key sampling. IDF automatic light sleep stays **off** (panel ISR line feeding, TPS millisecond sequencing and the always-on LCD/RMT/PLL clocks cannot take its wake latency); the explicit lock-screen transaction in `sleep.c` still owns light sleep. Waveforms, TPS sequencing, VCOM, partitions and the default no-auto-lock/frontlight/always-on-touch product decisions are untouched; details and rollback live in [docs/POWER.md](docs/POWER.md).
+
 ## 2026-11-25 · 第二批PR修正 / Second-batch PR hardening
 
 用户通过截图确认本轮仅合并#115回翻缓存、#116图页预绘、#123封面加速及#122网页刷机（已由#125/#126拆分替代）的第二批修正。补齐缓存边界测试、迁移失败原件保护和真实串口回调；保留扫屏时暂停封面工作，像素时钟自动回升另行验收。整合草稿#130及其他批次不整体合并，本轮不刷机、重建存储或发布固件；原始波形、VCOM、分区与已发布下载保持。

@@ -113,6 +113,12 @@
 // 触摸芯片报点率远高于屏幕，主循环空转一轮只等这么久。
 // Touch reports far faster than the panel; idle this long per loop.
 #define LOOP_TICK_MS 5
+// 页面静止且没有任何待处理动作时的轮询周期，以及进入该状态所需的静默时长。
+// 只放宽等待、不改变任何事件语义：一有触摸/按键/切页立刻回到 LOOP_TICK_MS。
+// Poll period for a static page with nothing pending, and the quiet time that enables it.
+// Only the wait changes: any touch, key or transition returns to LOOP_TICK_MS immediately.
+#define LOOP_TICK_IDLE_MS 20
+#define LOOP_QUIET_MS 900
 // SD 卡插上或者刚挂好时，隔一会儿再试一次存在设置里的字体。
 // Retry the saved SD font shortly after a card appears or mounts.
 #define FONT_RETRY_INTERVAL_MS 750
@@ -543,6 +549,12 @@ static void app_present_impl(app_ctx_t* ctx, const app_desc_t* app, app_redraw_t
 // 将系统页策略限制在实际推屏作用域；下拉玻璃、锁屏及阅读不继承它。
 // Scope system policy to presentation so quick-menu glass, lock and reader do not inherit it.
 void app_present(app_ctx_t* ctx,const app_desc_t* app,app_redraw_t redraw) {
+#if KIIKO_BOARD_METALIO47
+    // 推屏期间保持最高主频：面板扫描的供数任务对行时序敏感，降频会欠载多列。
+    // Keep the max frequency while presenting: the line feeder is timing sensitive and would
+    // underrun at the idle frequency.
+    metalio_power_policy_render_begin();
+#endif
     const bool root_switch=redraw==APP_REDRAW_PAGE &&
         s_presented_root && s_presented_root!=app && main_page_ready(ctx,app);
     const bool child_white=redraw==APP_REDRAW_PAGE && app->white_child_transition &&
@@ -569,6 +581,9 @@ void app_present(app_ctx_t* ctx,const app_desc_t* app,app_redraw_t redraw) {
 #endif
     display_main_fast_background_set(prior_fast_background);
     display_main_quality_set(prior_quality);
+#if KIIKO_BOARD_METALIO47
+    metalio_power_policy_render_end();
+#endif
 }
 
 // 反馈只推控件附近，失败后重新绘制当前页面；不占用底栏切页许可。
@@ -580,9 +595,13 @@ static void click_present(app_ctx_t *ctx, const app_desc_t *current, EpdRect are
 #if KIIKO_BOARD_METALIO47
     bool previous=display_system_binary_set(app_binary_ui(ctx,current));
     bool previous_nav=display_system_navigation_set(navigation_page_ready(ctx,current));
+    metalio_power_policy_render_begin();
 #endif
     enum EpdDrawError error = update_display_click_feedback(ctx->hl,area);
     guard_draw_result(ctx->hl, error);
+#if KIIKO_BOARD_METALIO47
+    metalio_power_policy_render_end();
+#endif
     if (error != EPD_DRAW_SUCCESS) app_present(ctx, current, APP_REDRAW_FULL);
 #if KIIKO_BOARD_METALIO47
     display_system_navigation_set(previous_nav);
@@ -1155,6 +1174,14 @@ void app_loop_run(const app_loop_config_t* config) {
 #endif
         debounce_touch(&latest, &touch, released);
         ctx.now_ms = esp_timer_get_time() / 1000;
+#if KIIKO_BOARD_METALIO47
+        // 只有真有输入才升频：本轮的解码、排版、菜单反馈和跟随刷新都在后面。
+        // 纯空闲轮次留在空闲主频就够了，推屏另有 render 锁，不会在低频上扫面板。
+        // Raise the frequency only for a real input: this iteration decodes, lays out and draws.
+        // A purely idle iteration stays at the idle frequency; panel output has its own render lock.
+        if (touch.touched || err != ESP_OK || pressed || released || ui_click_feedback_active() ||
+            ui_click_feedback_nav_pending())
+            metalio_power_policy_active();
 #if KIIKO_BOARD_METALIO47
         // S31无后台CW32快照，轮询BQ/充电器（适配器内部每2秒限流）。
         // S31 polls its gauge/charger; the adapter rate-limits I2C to once per two seconds.
@@ -1977,6 +2004,23 @@ void app_loop_run(const app_loop_config_t* config) {
 #endif
         // 连续列表相位期间缩短等待；每次仍读触摸，并给其他任务让出一个调度周期。
         // Reduce waits during continuous list phases; poll touch each time and yield one scheduling tick.
-        vTaskDelay(pdMS_TO_TICKS(LOOP_TICK_MS));
+        uint32_t loop_wait_ms = LOOP_TICK_MS;
+#if KIIKO_BOARD_METALIO47
+        // 空闲让步：页面静止且没有任何待处理动作时，把轮询周期放宽并允许降到空闲主频；
+        // 一有触摸/按键/待切页立刻回到5ms与最高主频，交互延迟不变。
+        // Idle back-off: with a static page and nothing pending, widen the poll period and let
+        // runtime PM drop the CPU frequency. Any touch, key or pending transition returns to
+        // 5 ms and full speed, so interaction latency is unchanged.
+        const bool loop_busy = touch.touched || err != ESP_OK || ui_click_feedback_active() ||
+            ui_click_feedback_nav_pending() || ctx.request_app || ctx.request_menu || ctx.request_return ||
+            menu_open || power_dialog_open || s_quick.open || usb_storage_active();
+        if (!loop_busy && ctx.now_ms - last_input_ms >= LOOP_QUIET_MS) {
+            loop_wait_ms = LOOP_TICK_IDLE_MS;
+            metalio_power_policy_idle();
+        } else {
+            metalio_power_policy_active();
+        }
+#endif
+        vTaskDelay(pdMS_TO_TICKS(loop_wait_ms));
     }
 }
