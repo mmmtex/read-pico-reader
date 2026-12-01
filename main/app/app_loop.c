@@ -1182,6 +1182,7 @@ void app_loop_run(const app_loop_config_t* config) {
         if (touch.touched || err != ESP_OK || pressed || released || ui_click_feedback_active() ||
             ui_click_feedback_nav_pending())
             metalio_power_policy_active();
+#endif
 #if KIIKO_BOARD_METALIO47
         // S31无后台CW32快照，轮询BQ/充电器（适配器内部每2秒限流）。
         // S31 polls its gauge/charger; the adapter rate-limits I2C to once per two seconds.

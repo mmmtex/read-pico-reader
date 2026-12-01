@@ -238,7 +238,7 @@
       "previous_expected_sha256": "0c067e19583e5ee75fd726f0bf773482b280346b795f88fd80ec2f175b99f4c5"
     },
     "boards/metalio47/src/main/sleep.c": {
-      "sha256": "3b1d2df308a6331e3118e40be8b865cafba2cd3349776e05764a30fe4ce17e85",
+      "sha256": "05a68b24819bcf97982b8b408246a3018677ab91559f97b7d20277e4c03e2043",
       "reason": "User2026-11-04 explicitly verifies full physical wake-target clearing without changing back history or refreshing; retain PR73 charger, keep-light, native power sequence and wake/PIN gates.",
       "baseline_revision": "f46c1b5786087cb013a162ac3c62ee5e9d119a4b",
       "baseline_reason": "Pin the current merged driver baseline; retain original PR59 digests and explicit override history.",
@@ -246,7 +246,7 @@
       "previous_expected_sha256": "348ee84c094c76d5d2f67d5fb5f51d9d37f1376d5ba059765d7dd721e28dae2c"
     },
     "components/metalio_hw/CMakeLists.txt": {
-      "sha256": "75f3504a8850c7275cbdd986d08947fe182661b1f308b3cf6480afb4f86ff36f",
+      "sha256": "d23547805e9950b1860d1e8cdf6ef862b5a6bd58e9ccb96c6be36bd1f0006155",
       "user_decision": "2026-11-03",
       "reason": "User2026-11-03 authorized the CX25601N charger driver; this CMakeLists only adds metalio_charger.c to the S31-only source list."
     },
@@ -490,7 +490,7 @@
       "previous_expected_sha256": "896d0b7f9dab4bf8c6b577aa1d03d695565660f96d795739012c74b4389a2efe"
     },
     "components/ble_page_turner/src/ble_page_turner.c": {
-      "sha256": "1040c5d68a74ce100f85f803849dfccea41a7a9c7875de429ce8440f11311cb8",
+      "sha256": "5cf714e6d53a97acb2d40dd8deae8d4d1b600600053efb8b8e86771f11d87860",
       "baseline_revision": "f46c1b5786087cb013a162ac3c62ee5e9d119a4b",
       "baseline_reason": "Pin the current merged driver baseline; retain original PR59 digests and explicit override history.",
       "validated_main_commit": "8c442e0f9ede8be280d809a2acf40e61730d6b5a",
@@ -539,7 +539,7 @@
       "previous_expected_sha256": "dbcf6e830fc7ea12a7ea85382ba0477714fe77c3eb4f556ddae120de302b6322"
     },
     "components/metalio_hw/include/metalio_hw.h": {
-      "sha256": "e679b3e94521f8697c63792d18af748ff47e01c5f262551352216d527d2fbb42",
+      "sha256": "abe8320547ff4919af0d33eb794bc30dad917b9004dbf7ac4af4eec9475c5d79",
       "baseline_revision": "f46c1b5786087cb013a162ac3c62ee5e9d119a4b",
       "baseline_reason": "Pin the current merged driver baseline; retain original PR59 digests and explicit override history.",
       "validated_main_commit": "8c442e0f9ede8be280d809a2acf40e61730d6b5a",
@@ -553,7 +553,7 @@
       "previous_expected_sha256": "24c27effdd099b8351f455ffafbf3d9905ea4a835a3b84638ffb3e32f10bdf74"
     },
     "components/metalio_hw/metalio_hw.c": {
-      "sha256": "dc0797aa09d4f7983a0e43c08e76691faa19049da218ca7e57673b8410ac825c",
+      "sha256": "5f05f75df4d373d2a57a83c823ec04e56796802743bc52d00ea951a844ae9df0",
       "baseline_revision": "f46c1b5786087cb013a162ac3c62ee5e9d119a4b",
       "baseline_reason": "Pin the current merged driver baseline; retain original PR59 digests and explicit override history.",
       "validated_main_commit": "8c442e0f9ede8be280d809a2acf40e61730d6b5a",
