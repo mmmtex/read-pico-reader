@@ -5,10 +5,10 @@
 
 - S31 启用运行时降频：活动时 300 MHz，页面静止且无待处理动作约 0.9 秒后降到 80 MHz 并把轮询周期放宽到 20 ms；每次推屏与点击反馈期间强制最高主频，避免面板供数欠载。自动浅睡保持关闭，锁屏浅睡仍走原有显式事务。
 - BLE 翻页器断链重连改为 4/8/16/32/60 秒指数退避、链路真正建立即清零，避免「4 秒重试 × 10 秒尝试」退化成持续扫描；离线对时失败改为 5 分钟起倍增至 60 分钟封顶，成功或主动请求清零。
-- 扩展口按键采样改为一次连读 IN0/IN1，100 Hz 采样的 I2C 事务量减半。波形、TPS 供电顺序、VCOM 与锁定/浅睡流程未改动。
+- 扩展口按键采样保持原有两次单字节读：一次连读 IN0/IN1 会让按 I/O 序号注入故障的深睡回归失效，收益太小，未采用。波形、TPS 供电顺序、VCOM 与锁定/浅睡流程未改动。
 - S31 runtime power management: 300 MHz while active, 80 MHz plus a 20 ms poll period after about 0.9 s of quiet, with the max frequency forced for every panel output and click feedback. Automatic light sleep stays off; the explicit lock-screen transaction is unchanged.
 - BLE auto-reconnect backs off 4/8/16/32/60 s and resets on a real link, so a missing remote can no longer keep the radio scanning. Offline clock calibration backs off from 5 minutes to at most 60 minutes, reset on success or an explicit request.
-- Expander key sampling reads IN0/IN1 in one transaction, halving 100 Hz I2C traffic. Waveforms, TPS power sequencing, VCOM and the lock/sleep flows are untouched.
+- Expander key sampling keeps its two single-byte reads: a combined IN0/IN1 transaction would invalidate the deep-sleep regression that injects faults by I/O ordinal, and the gain is too small. Waveforms, TPS power sequencing, VCOM and the lock/sleep flows are untouched.
 
 ## 第二批修正（未发布 / Unreleased）
 

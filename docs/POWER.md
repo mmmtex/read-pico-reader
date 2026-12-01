@@ -61,12 +61,12 @@ TPS 靠毫秒级 `vTaskDelay` 走时序，自动浅睡的唤醒延迟会直接�
 位置：`main/time_service.c`（`CLOCK_RETRY_MAX_US`、`s_fail_count`）。配套更新
 `tools/time_service_host_test.py` 的 `reset()`。
 
-### 2.4 按键/扩展口 I2C 事务减半
+### 2.4 按键/扩展口 I2C 连读：已评估，暂不采用
 
-`metalio_io_read()` 原来每 100 Hz 采样做两次单字节读（200 笔/s），改为一次连读 IN0/IN1（100 笔/s）。
-寄存器顺序与 `fca9555_read_all()` 已经在用的连读方式一致。
-
-位置：`components/metalio_hw/metalio_hw.c`。
+`metalio_io_read()` 目前每 100 Hz 采样做两次单字节读（200 笔/s）。改成一次连读 IN0/IN1 本可减半，
+但 `tools/metalio_deep_sleep_host_test.py` 按"I/O 调用序号"注入 9 个故障点并逐条验证回滚，改变调用
+次数会让那组断言失效；收益只有约 3% 的 I2C 占用，不值得改既有驱动的故障注入基线。**需要时再连同
+那条测试一起改。**
 
 ## 2.5 锁屏待机
 
@@ -147,7 +147,6 @@ S31 standby 60s: asleep=59800ms awake=200ms slices=1 last_defer=none
 - 只回退空闲放宽：把 `main/app/app_loop.c` 的 `LOOP_TICK_IDLE_MS` 改回 5 或 `LOOP_QUIET_MS` 调大。
 - 只回退 BLE 退避：把 `BLE_PT_RECONNECT_MAX_MS` 改回 `BLE_PT_RECONNECT_MS`。
 - 只回退对时退避：把 `CLOCK_RETRY_MAX_US` 改回 `CLOCK_RETRY_US`（两处退避都按同一常量计算）。
-- 回退 I2C 连读：`metalio_io_read()` 恢复两次 `fca9555_read_input()`。
 
 ## 7. 英文摘要 / English summary
 
@@ -161,8 +160,9 @@ verified explicit light-sleep transaction.
 Two radio retries that used to run almost continuously are now backed off: BLE auto-reconnect
 (4 s fixed with a 10 s attempt = continuous scanning) doubles to a 60 s cap and resets on a real
 link, and offline clock calibration doubles from 5 minutes to a 60 minute cap, reset on success
-or an explicit request. `metalio_io_read()` now reads both expander input ports in one I2C
-transaction, halving the 100 Hz key-sampling traffic.
+or an explicit request. Reading both expander input ports in one I2C transaction would halve the
+100 Hz key-sampling traffic, but the deep-sleep host regression injects nine faults by I/O call
+ordinal, so the change was evaluated and dropped rather than reworking that fault baseline.
 
 Not changed, because they are product decisions: auto-lock is off by default, the frontlight
 never dims while idle, and the touch controller scans around the clock. Each needs an explicit
